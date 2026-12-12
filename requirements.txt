@@ -24,7 +24,7 @@ langchain-experimental==0.4.2    # SemanticChunker (optional, Phase 3)
 langchain-huggingface==1.3.0
 langchain-chroma==1.2.0
 langchain-deepseek==1.2.1
-langchain-openai==0.3.18          # DeepSeek OpenAI-compat interface
+langchain-openai>=1.8.2           # DeepSeek OpenAI-compat interface (langchain-deepseek requires >=1.8.2)
 
 # ============================================================
 # AI / ML — Phase 3+ (heavy; torch ~2 GB — install when starting Phase 3)
