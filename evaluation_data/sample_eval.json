@@ -1,0 +1,27 @@
+[
+  {
+    "question": "What is Retrieval Augmented Generation (RAG)?",
+    "ground_truth": "Retrieval Augmented Generation (RAG) is a technique that enhances large language model responses by first retrieving relevant documents from a knowledge base and then using them as context when generating an answer. This grounds the model's output in factual source material, reducing hallucinations.",
+    "doc_ids": []
+  },
+  {
+    "question": "What is the difference between dense and sparse retrieval?",
+    "ground_truth": "Dense retrieval uses neural embeddings to represent queries and documents as vectors in a high-dimensional space, finding semantically similar content via cosine similarity. Sparse retrieval methods like BM25 use term frequency and inverse document frequency statistics for exact keyword matching. Hybrid retrieval combines both approaches for better coverage.",
+    "doc_ids": []
+  },
+  {
+    "question": "What is a cross-encoder reranker and why is it useful?",
+    "ground_truth": "A cross-encoder reranker takes a query and a document together as input, running full attention across both to produce a relevance score. Unlike bi-encoders that encode query and document separately, cross-encoders are more accurate because they model direct interactions between query and document tokens. They are used as a second-stage ranker to improve precision after a faster first-stage retrieval.",
+    "doc_ids": []
+  },
+  {
+    "question": "How does LangChain Expression Language (LCEL) work?",
+    "ground_truth": "LangChain Expression Language (LCEL) is a declarative syntax for building composable chains using the pipe operator (|). Each component is a Runnable that accepts an input and produces an output. LCEL chains support streaming, async execution, batching, and automatic LangSmith tracing without additional code.",
+    "doc_ids": []
+  },
+  {
+    "question": "What are the main causes of hallucinations in RAG systems?",
+    "ground_truth": "Hallucinations in RAG systems occur when retrieved context does not contain the answer, the LLM ignores the context and uses parametric knowledge, or the retrieval quality is poor. Mitigation strategies include strict prompt instructions to answer only from context, faithfulness evaluation with RAGAS, and citing sources inline so users can verify claims.",
+    "doc_ids": []
+  }
+]

@@ -1,0 +1,43 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+
+# Tests / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+reports/
+
+# Git / IDE
+.git/
+.gitignore
+.vscode/
+.idea/
+
+# Secrets — never bake into image
+.env
+.env.*
+!.env.example
+
+# Data / models (mounted as volumes at runtime)
+data/
+*.db
+
+# Frontend build artifacts (handled by frontend/Dockerfile)
+frontend/node_modules/
+frontend/dist/
+
+# Docs
+*.md
+docs/
+
+# Misc
+*.log
+*.tmp
+Thumbs.db
+.DS_Store
