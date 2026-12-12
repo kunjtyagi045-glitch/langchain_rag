@@ -6,6 +6,46 @@
 
 ---
 
+## Features
+
+### Ingestion
+- PDF, DOCX, TXT, CSV, Markdown, Web URLs
+- SHA-256 deduplication — same file uploaded twice = one document
+- Three chunking strategies: Fixed · Recursive · Semantic (config-driven)
+- Background indexing via FastAPI `BackgroundTasks`
+- SSRF guard on web URLs
+
+### Retrieval
+- **Dense:** ChromaDB vector similarity (HuggingFace `all-MiniLM-L6-v2`)
+- **Sparse:** BM25 (Best Match 25) keyword matching
+- **Hybrid:** Reciprocal Rank Fusion (RRF) combining both
+- **Reranking:** CrossEncoder (`ms-marco-MiniLM-L-6-v2`) for final top-k
+- **ACL filtering** at both ChromaDB and BM25 layers
+
+### Generation
+- DeepSeek LLM via OpenAI-compatible API
+- LCEL chain: `context + question → LLM → StrOutputParser`
+- Role-based system prompts (persona per role)
+- Inline `[n]` citation markers parsed into source cards
+- Conversation memory via Redis (sliding window)
+
+### Caching
+- **Exact cache** — SHA-256 hash lookup, O(1), role-scoped
+- **Semantic cache** — cosine similarity (threshold 0.95), catches paraphrases
+- Both stored in Redis with configurable TTL
+
+### Streaming
+- SSE (Server-Sent Events) via `fetch + ReadableStream`
+- Events: `token` · `citations` · `done` · `error`
+- Tokens rendered in real-time, citations shown after generation
+
+### Observability
+- Prometheus metrics at `/prometheus` (request count, latency, active requests, errors)
+- Structured JSON logging (`structlog`)
+- RAGAS evaluation framework (Phase 10)
+
+---
+
 ## Architecture
 
 ```
@@ -103,45 +143,6 @@
 - **Role-scoped cache** — cache key = `"{role}::{question}"` so roles never share cached answers
 - **JWT auth** — `python-jose` + `passlib[bcrypt]`, 24h expiry
 
----
-
-## Features
-
-### Ingestion
-- PDF, DOCX, TXT, CSV, Markdown, Web URLs
-- SHA-256 deduplication — same file uploaded twice = one document
-- Three chunking strategies: Fixed · Recursive · Semantic (config-driven)
-- Background indexing via FastAPI `BackgroundTasks`
-- SSRF guard on web URLs
-
-### Retrieval
-- **Dense:** ChromaDB vector similarity (HuggingFace `all-MiniLM-L6-v2`)
-- **Sparse:** BM25 (Best Match 25) keyword matching
-- **Hybrid:** Reciprocal Rank Fusion (RRF) combining both
-- **Reranking:** CrossEncoder (`ms-marco-MiniLM-L-6-v2`) for final top-k
-- **ACL filtering** at both ChromaDB and BM25 layers
-
-### Generation
-- DeepSeek LLM via OpenAI-compatible API
-- LCEL chain: `context + question → LLM → StrOutputParser`
-- Role-based system prompts (persona per role)
-- Inline `[n]` citation markers parsed into source cards
-- Conversation memory via Redis (sliding window)
-
-### Caching
-- **Exact cache** — SHA-256 hash lookup, O(1), role-scoped
-- **Semantic cache** — cosine similarity (threshold 0.95), catches paraphrases
-- Both stored in Redis with configurable TTL
-
-### Streaming
-- SSE (Server-Sent Events) via `fetch + ReadableStream`
-- Events: `token` · `citations` · `done` · `error`
-- Tokens rendered in real-time, citations shown after generation
-
-### Observability
-- Prometheus metrics at `/prometheus` (request count, latency, active requests, errors)
-- Structured JSON logging (`structlog`)
-- RAGAS evaluation framework (Phase 10)
 
 ---
 
