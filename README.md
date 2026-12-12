@@ -178,52 +178,48 @@ langchain_rag/
 
 ---
 
-## Quick Start
+## Getting Started
 
-### 1. Clone & install
+### Prerequisites
+
+- Docker & Docker Compose
+- DeepSeek API key (free tier available at [platform.deepseek.com](https://platform.deepseek.com))
+
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/kunjtyagi045-glitch/langchain_rag.git
 cd langchain_rag
-python -m venv .venv
-.venv\Scripts\activate        # Windows
-pip install -r requirements.txt
 ```
 
-### 2. Configure
+### 2. Create `.env` file
+
+```env
+DEEPSEEK_API_KEY=your-deepseek-api-key
+DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
+JWT_SECRET=your-secret-key-here
+APP_ENV=development
+```
+
+Generate a strong secret key:
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+### 3. Start all services
 
 ```bash
-cp .env.example .env
-# Fill in:
-# DEEPSEEK_API_KEY=sk-...
-# DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
-# JWT_SECRET=your-secret-key
+docker compose up --build
 ```
 
-### 3. Start Redis
+### 4. Access the app
 
-```bash
-# Docker
-docker run -d -p 6379:6379 redis:7-alpine
-
-# or via docker-compose
-docker-compose up redis -d
-```
-
-### 4. Run backend
-
-```bash
-.venv\Scripts\uvicorn main:app --reload --port 8001
-```
-
-### 5. Run frontend
-
-```bash
-cd frontend
-npm install
-npm run dev
-# → http://localhost:5173
-```
+| Service | URL |
+|---|---|
+| Frontend | http://localhost:3000 |
+| Backend API | http://localhost:8001 |
+| API Docs (Swagger) | http://localhost:8001/docs |
+| Prometheus Metrics | http://localhost:8001/prometheus |
 
 **Default admin:** `admin@rag.local` / `admin123`
 
