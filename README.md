@@ -1,240 +1,147 @@
-# Advanced LangChain-First RAG System
+# 🔗 Advanced LangChain RAG System
 
-A production-grade Retrieval-Augmented Generation (RAG) pipeline built with LangChain as the primary abstraction layer. Designed as a portfolio project demonstrating modern GenAI engineering — from document ingestion through streaming LLM responses to evaluation and observability.
+> A production-grade **Retrieval-Augmented Generation** pipeline with **Role-Based Access Control**, hybrid retrieval, streaming LLM responses, and a full React frontend — built across 12 phases as a portfolio + GenAI interview prep project.
 
-**Stack:** FastAPI · LangChain / LCEL · DeepSeek API · ChromaDB · Redis · React + TypeScript · Docker
+**Stack:** FastAPI · LangChain / LCEL · DeepSeek · ChromaDB · Redis · React + TypeScript · Docker · JWT · Prometheus
 
 ---
 
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│                        React / TypeScript UI                        │
-│                   SSE streaming · conversation history              │
-└──────────────────────────┬──────────────────────────────────────────┘
-                           │  POST /api/v1/chat/stream
-┌──────────────────────────▼──────────────────────────────────────────┐
-│                      FastAPI  (port 8001)                           │
-│   Rate limiter · API key auth · Security headers · /prometheus      │
-├──────────────┬──────────────────────────────┬───────────────────────┤
-│  ExactCache  │      SemanticCache           │  ConversationStore    │
-│  SHA-256 key │  cosine similarity (0.95)    │  Redis window memory  │
-│  Redis TTL   │  Redis linear scan           │  HumanMsg / AIMsg     │
-└──────────────┴──────────────┬───────────────┴───────────────────────┘
-                              │  cache miss
-         ┌────────────────────▼────────────────────┐
-         │          RetrievalPipeline               │
-         │  ┌──────────────┐  ┌──────────────────┐  │
-         │  │ DenseRetriever│  │ BM25Retriever    │  │
-         │  │ HuggingFace   │  │ (sparse / TF-IDF)│  │
-         │  │ all-MiniLM-L6 │  │                  │  │
-         │  └──────┬───────┘  └──────┬────────────┘  │
-         │         └────── RRF ──────┘               │
-         │                  │                        │
-         │        CrossEncoderReranker               │
-         │        ms-marco-MiniLM-L6-v2              │
-         └────────────────────┬────────────────────-─┘
-                              │  top-k docs
-         ┌────────────────────▼────────────────────┐
-         │          GenerationService               │
-         │   LCEL chain (LCEL Expression Language)  │
-         │   format_context | RAG_PROMPT | LLM      │
-         │            | StrOutputParser             │
-         │                                         │
-         │   DeepSeek API  (OpenAI-compatible)      │
-         │   Citation extraction  [1] [2] ...       │
-         └─────────────────────────────────────────┘
-                              │
-                     ChromaDB (embedded)
-                     ./data/chroma
+  Document Input (PDF · DOCX · TXT · CSV · URL · Markdown)
+        │
+        ▼
+  ┌─────────────┐    ┌──────────────┐
+  │  SSRF Guard │    │ Deduplicator │   ← blocks private IPs / SHA-256 hash check
+  └─────────────┘    └──────────────┘
+        │
+        ▼
+  Loader  (trafilatura for URLs · PyPDF · python-docx · csv)
+        │
+        ▼
+  Preprocessor  (clean · normalize · strip noise)
+        │
+        ▼
+  Chunker  (Fixed | Recursive | Semantic — set in config.yaml)
+        │
+        ▼
+  Embedding Model  (all-MiniLM-L6-v2 · 384-dim vectors)
+        │
+        ├──── Cache HIT? ──→  Redis Embedding Cache  ──→ skip compute
+        │
+        ▼
+  ┌──────────────────┐    ┌──────────────────┐    ┌────────────────────┐
+  │   ChromaDB       │    │   BM25 Index     │    │      SQLite        │
+  │  (dense vectors) │    │  (sparse tokens) │    │  documents / jobs  │
+  │  per collection  │    │  in-memory       │    │  users / roles     │
+  └──────────────────┘    └──────────────────┘    └────────────────────┘
+        │
+        ▼
+  IngestionJob → status: indexed
+```
+
+```
+  User Question  +  JWT Token (role: admin | manager | employee | guest)
+        │
+        ▼
+  ┌──────────────────────────────────────────────┐
+  │            FastAPI  (port 8001)              │
+  │   Rate limiter · JWT auth · Security headers │
+  │   Prometheus /metrics · SSE streaming        │
+  └───────────────┬──────────────────────────────┘
+                  │
+        ┌─────────▼──────────┐
+        │    Redis Cache     │
+        │  Exact  (SHA-256)  │  ← role-scoped cache key: "employee::question"
+        │  Semantic (cosine) │
+        └─────────┬──────────┘
+                  │  cache miss
+        ┌─────────▼──────────────────────────────────┐
+        │            RetrievalPipeline                │
+        │                                            │
+        │  ┌───────────────┐   ┌──────────────────┐  │
+        │  │ DenseRetriever│   │  BM25Retriever   │  │
+        │  │  ChromaDB     │   │  sparse keyword  │  │
+        │  │  ACL filter   │   │  ACL filter      │  │
+        │  │role_{name}=1  │   │role_{name}=1     │  │
+        │  └───────┬───────┘   └────────┬─────────┘  │
+        │          └────────┬───────────┘            │
+        │                   ▼                        │
+        │          RRF Fusion (k=60)                 │
+        │                   │                        │
+        │                   ▼                        │
+        │        CrossEncoder Reranker               │
+        │      (ms-marco-MiniLM-L-6-v2)              │
+        └───────────────────┬────────────────────────┘
+                            │
+                            ▼
+              Role-Based Prompt  (persona per role)
+                            │
+                            ▼
+                    DeepSeek LLM
+                 (via OpenAI-compat API)
+                            │
+                            ▼
+              Streaming tokens → SSE → Frontend
+              Citations built from [n] markers
 ```
 
 ---
 
-## Phases
+## Role-Based Access Control (RBAC)
 
-| Phase | Feature | Key concepts |
-|-------|---------|--------------|
-| 1 | Foundation | FastAPI, Pydantic settings, structured logging |
-| 2 | Document ingestion | PDF/DOCX/CSV/Web loaders, async jobs |
-| 3 | Chunking + embeddings | Recursive/semantic splitters, HuggingFace embeddings |
-| 4 | ChromaDB vector store | Persistent collection, cosine similarity |
-| 5 | Hybrid retrieval + reranking | Dense + BM25 → RRF fusion → cross-encoder |
-| 6 | LLM generation | LCEL chains, DeepSeek, citation extraction |
-| 7 | Redis caching + memory | Exact cache (SHA-256), semantic cache, conversation window |
-| 8 | SSE streaming + REST API | Server-Sent Events, async generator, streaming response |
-| 9 | React TypeScript frontend | Vite, fetch + ReadableStream, dark theme |
-| 10 | RAGAS evaluation | token-level F1/EM, RAGAS LLM-judge metrics |
-| 11 | Security + Prometheus | Rate limiting, API key auth, security headers, /prometheus |
-| 12 | Docker + documentation | Multi-stage Dockerfile, docker-compose, this README |
+| Role | Document Access | Answer Style |
+|---|---|---|
+| **Admin** | All documents | Detailed, technical, comprehensive with full citations |
+| **Manager** | Public + manager docs | Structured key points, action items, summaries |
+| **Employee** | Public + employee docs | Concise bullet points, max 5 items |
+| **Guest** | Public only | 1-2 sentence summary |
+
+- **Document-level ACL** — each document stores `allowed_roles` in SQLite and per-role boolean flags (`role_admin`, `role_manager`, ...) in ChromaDB chunk metadata
+- **ACL enforced at retrieval time** — ChromaDB `where` filter + BM25 Python-side filter
+- **Role-scoped cache** — cache key = `"{role}::{question}"` so roles never share cached answers
+- **JWT auth** — `python-jose` + `passlib[bcrypt]`, 24h expiry
 
 ---
 
-## Quick Start (Docker Compose)
+## Features
 
-```bash
-# 1. Clone
-git clone <repo-url>
-cd langchain_rag
+### Ingestion
+- PDF, DOCX, TXT, CSV, Markdown, Web URLs
+- SHA-256 deduplication — same file uploaded twice = one document
+- Three chunking strategies: Fixed · Recursive · Semantic (config-driven)
+- Background indexing via FastAPI `BackgroundTasks`
+- SSRF guard on web URLs
 
-# 2. Configure
-cp .env.example .env
-# Edit .env — set DEEPSEEK_API_KEY
+### Retrieval
+- **Dense:** ChromaDB vector similarity (HuggingFace `all-MiniLM-L6-v2`)
+- **Sparse:** BM25 (Best Match 25) keyword matching
+- **Hybrid:** Reciprocal Rank Fusion (RRF) combining both
+- **Reranking:** CrossEncoder (`ms-marco-MiniLM-L-6-v2`) for final top-k
+- **ACL filtering** at both ChromaDB and BM25 layers
 
-# 3. Run the full stack
-docker compose up --build
+### Generation
+- DeepSeek LLM via OpenAI-compatible API
+- LCEL chain: `context + question → LLM → StrOutputParser`
+- Role-based system prompts (persona per role)
+- Inline `[n]` citation markers parsed into source cards
+- Conversation memory via Redis (sliding window)
 
-# Frontend:         http://localhost:3000
-# Swagger UI:       http://localhost:8001/docs
-# Prometheus:       http://localhost:8001/prometheus
-```
+### Caching
+- **Exact cache** — SHA-256 hash lookup, O(1), role-scoped
+- **Semantic cache** — cosine similarity (threshold 0.95), catches paraphrases
+- Both stored in Redis with configurable TTL
 
-> **First run note:** the embedding model (`all-MiniLM-L6-v2`, ~90 MB) downloads on first start and is cached in the `rag_data` volume. Subsequent starts are fast.
-
----
-
-## Local Development
-
-**Prerequisites:** Python 3.11+, Node 20+, Redis (optional — app works without it, caching is disabled gracefully)
-
-```bash
-# Backend
-python -m venv .venv
-.venv\Scripts\activate        # Windows
-# source .venv/bin/activate   # Linux/macOS
-pip install -r requirements.txt
-cp .env.example .env           # add DEEPSEEK_API_KEY
-uvicorn main:app --reload --port 8001
-
-# Frontend (separate terminal)
-cd frontend
-npm install
-npm run dev                    # http://localhost:5173
-```
-
-```bash
-# Tests
-pytest tests/unit/ -q          # 224 tests, ~5s
-```
-
----
-
-## Environment Variables
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `DEEPSEEK_API_KEY` | *(required)* | DeepSeek platform API key |
-| `DEEPSEEK_MODEL` | `deepseek-chat` | Model name |
-| `REDIS_URL` | `redis://localhost:6379/0` | Redis connection string |
-| `DATABASE_URL` | `sqlite:///./data/rag.db` | SQLite for metadata |
-| `SECURITY_API_KEY_ENABLED` | `false` | Enable X-API-Key auth |
-| `SECURITY_API_KEY` | *(empty)* | Key value when auth is enabled |
-| `LANGSMITH_TRACING` | `false` | Enable LangSmith chain tracing |
-| `LANGSMITH_API_KEY` | *(empty)* | LangSmith key |
-
----
-
-## API Reference
-
-### Chat
-
-| Method | Path | Description |
-|--------|------|-------------|
-| `POST` | `/api/v1/chat` | Synchronous RAG response |
-| `POST` | `/api/v1/chat/stream` | Streaming SSE response (tokens → citations → done) |
-| `GET` | `/api/v1/chat/conversations/{id}` | Load conversation history |
-| `DELETE` | `/api/v1/chat/conversations/{id}` | Clear conversation |
-
-**Request body:**
-```json
-{ "question": "What is RAG?", "conversation_id": "optional-uuid" }
-```
-
-**SSE event sequence:**
-```
-data: {"type": "token",     "content": "Retrieval"}
-data: {"type": "token",     "content": " Augmented"}
-...
-data: {"type": "citations", "citations": [...]}
-data: {"type": "done",      "conversation_id": "...", "latency_ms": 1240, "cached": false}
-```
-
-### Documents
-
-| Method | Path | Description |
-|--------|------|-------------|
-| `POST` | `/api/v1/documents` | Upload PDF/DOCX/CSV/TXT/MD |
-| `POST` | `/api/v1/documents/url` | Ingest from URL |
-| `GET` | `/api/v1/documents` | List ingested documents |
-| `DELETE` | `/api/v1/documents/{id}` | Remove document |
+### Streaming
+- SSE (Server-Sent Events) via `fetch + ReadableStream`
+- Events: `token` · `citations` · `done` · `error`
+- Tokens rendered in real-time, citations shown after generation
 
 ### Observability
-
-| Path | Description |
-|------|-------------|
-| `GET /health` | Liveness probe (always 200) |
-| `GET /ready` | Readiness probe |
-| `GET /metrics` | JSON metrics (requests, latency, cache hit rate) |
-| `GET /prometheus` | Prometheus text-format scrape endpoint |
-
----
-
-## Evaluation
-
-```bash
-# Token-level metrics — no API key required
-python scripts/evaluate.py --dataset evaluation_data/sample_eval.json
-
-# Full RAGAS LLM-judge evaluation (requires DEEPSEEK_API_KEY)
-python scripts/evaluate.py --dataset evaluation_data/sample_eval.json --ragas --out reports/eval.json
-```
-
-**Built-in metrics** (always available):
-
-| Metric | Description |
-|--------|-------------|
-| `answer_f1` | Word-level F1 (SQuAD-style) |
-| `answer_em` | Exact match after normalization |
-| `context_recall` | Fraction of ground-truth tokens in retrieved chunks |
-| `context_length` | Number of retrieved chunks |
-
-**RAGAS metrics** (requires LLM):
-
-| Metric | Description |
-|--------|-------------|
-| `faithfulness` | Answer contains only context-grounded claims |
-| `answer_relevancy` | Answer addresses the question |
-| `context_precision` | Retrieved chunks are relevant |
-| `context_recall` | Chunks cover ground-truth claims |
-
----
-
-## Security
-
-- **Rate limiting:** sliding window per IP — 100 req/min global, 30/min for `/api/v1/chat`, 10/min for uploads
-- **API key auth:** optional `X-API-Key` header with constant-time comparison (`hmac.compare_digest`)
-- **Security headers:** `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, CSP, `Permissions-Policy`
-- **SSRF guard:** URL uploads validated against private IP ranges and non-HTTP schemes
-- **Non-root Docker:** runtime container runs as `raguser` (not root)
-- **Multi-stage build:** build tools not present in the runtime image
-
----
-
-## Prometheus Metrics
-
-Scrape `/prometheus` from any Prometheus instance. Custom metrics:
-
-```
-rag_requests_total              # all API calls
-rag_active_requests             # in-flight (Gauge)
-rag_errors_total                # unhandled errors
-rag_cache_hits_total{type}      # "exact" vs "semantic"
-rag_cache_misses_total
-rag_documents_ingested_total
-rag_retrieval_duration_seconds  # Histogram (P50/P95/P99)
-rag_generation_duration_seconds # Histogram (P50/P95/P99)
-```
+- Prometheus metrics at `/prometheus` (request count, latency, active requests, errors)
+- Structured JSON logging (`structlog`)
+- RAGAS evaluation framework (Phase 10)
 
 ---
 
@@ -242,27 +149,164 @@ rag_generation_duration_seconds # Histogram (P50/P95/P99)
 
 ```
 langchain_rag/
-├── main.py                        # FastAPI app factory + middleware wiring
-├── config.yaml                    # Structural config (chunking, retrieval, etc.)
-├── Dockerfile / docker-compose.yml
 ├── src/
-│   ├── api/                       # FastAPI routers and schemas
-│   ├── cache/                     # ExactCache, SemanticCache
-│   ├── chunking/                  # Fixed / recursive / semantic splitters
-│   ├── core/                      # Settings, errors, dependencies
-│   ├── database/                  # SQLAlchemy models
-│   ├── embeddings/                # HuggingFace embedding factory
-│   ├── evaluation/                # EvaluationRunner, RAGAS wrapper, metrics
-│   ├── generation/                # LCEL chain, LLM factory, citation builder
-│   ├── ingestion/                 # PDF/DOCX/CSV/Web loaders
-│   ├── memory/                    # ConversationStore (Redis-backed)
-│   ├── observability/             # Structured logging, Prometheus metrics
-│   ├── prompts/                   # RAG prompts with/without memory
-│   ├── retrieval/                 # Dense/BM25/hybrid retrievers, RRF, reranker
-│   ├── security/                  # Rate limiter, API key auth, headers
-│   └── vectorstore/               # ChromaDB client + collection management
-├── frontend/                      # React + TypeScript (Vite)
-├── tests/unit/                    # 224 unit tests
-├── scripts/evaluate.py            # Evaluation CLI
-└── evaluation_data/               # Golden QA dataset
+│   ├── api/
+│   │   └── endpoints/      # chat.py · documents.py · auth.py
+│   ├── ingestion/          # loaders · preprocessing · service
+│   ├── chunking/           # splitter_factory (fixed/recursive/semantic)
+│   ├── indexing/           # indexer — chunk → embed → store
+│   ├── retrieval/          # pipeline · retrievers · reranker
+│   ├── generation/         # rag_pipeline · prompts · llm_factory
+│   ├── cache/              # exact_cache · semantic_cache · redis_client
+│   ├── memory/             # conversation_store (Redis)
+│   ├── security/           # jwt · dependencies · rate_limiter · headers
+│   ├── database/           # models (SQLite) · repository · connection
+│   ├── vectorstore/        # chroma_store
+│   ├── embeddings/         # factory (HuggingFace)
+│   └── observability/      # logging · metrics
+├── frontend/
+│   └── src/
+│       ├── pages/          # Chat.tsx · Documents.tsx · Login.tsx
+│       ├── components/     # ChatWindow · MessageInput · CitationCard
+│       ├── context/        # AuthContext.tsx
+│       └── api/            # client.ts (JWT-aware fetch)
+├── config.yaml             # all tuneable parameters
+├── main.py                 # FastAPI app + lifespan
+├── Dockerfile
+└── docker-compose.yml
 ```
+
+---
+
+## Quick Start
+
+### 1. Clone & install
+
+```bash
+git clone https://github.com/kunjtyagi045-glitch/langchain_rag.git
+cd langchain_rag
+python -m venv .venv
+.venv\Scripts\activate        # Windows
+pip install -r requirements.txt
+```
+
+### 2. Configure
+
+```bash
+cp .env.example .env
+# Fill in:
+# DEEPSEEK_API_KEY=sk-...
+# DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
+# JWT_SECRET=your-secret-key
+```
+
+### 3. Start Redis
+
+```bash
+# Docker
+docker run -d -p 6379:6379 redis:7-alpine
+
+# or via docker-compose
+docker-compose up redis -d
+```
+
+### 4. Run backend
+
+```bash
+.venv\Scripts\uvicorn main:app --reload --port 8001
+```
+
+### 5. Run frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+# → http://localhost:5173
+```
+
+**Default admin:** `admin@rag.local` / `admin123`
+
+---
+
+## Configuration (`config.yaml`)
+
+```yaml
+retrieval:
+  strategy: hybrid          # dense | sparse | hybrid
+  dense_top_k: 15
+  sparse_top_k: 15
+
+reranking:
+  enabled: true
+  top_k: 15
+
+chunking:
+  strategy: recursive       # fixed | recursive | semantic
+  chunk_size: 512
+  chunk_overlap: 64
+
+cache:
+  enabled: true
+  exact_enabled: true
+  semantic_enabled: true
+  semantic_threshold: 0.95
+```
+
+---
+
+## Docker
+
+```bash
+docker-compose up --build
+# Backend  → http://localhost:8001
+# Frontend → http://localhost:5173
+# Prometheus → http://localhost:9090
+```
+
+---
+
+## 12 Development Phases
+
+| Phase | Feature |
+|---|---|
+| 1 | Project foundation — FastAPI, settings, logging |
+| 2 | Document ingestion — PDF, DOCX, TXT, CSV, URL |
+| 3 | Chunking strategies — Fixed, Recursive, Semantic |
+| 4 | Vector store — ChromaDB + HuggingFace embeddings |
+| 5 | Hybrid retrieval — BM25 + Dense + RRF fusion |
+| 6 | CrossEncoder reranking + LLM generation (DeepSeek) |
+| 7 | Redis caching — Exact + Semantic + Conversation memory |
+| 8 | SSE streaming + full REST API + SQLite persistence |
+| 9 | React TypeScript frontend |
+| 10 | RAGAS evaluation framework |
+| 11 | Security hardening + Prometheus metrics |
+| 12 | Docker + documentation |
+| + | RBAC — JWT auth, role personas, document-level ACL |
+
+---
+
+## API Reference
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/v1/auth/register` | Create account |
+| `POST` | `/api/v1/auth/login` | Get JWT token |
+| `GET` | `/api/v1/auth/me` | Current user |
+| `GET` | `/api/v1/auth/users` | List users (admin) |
+| `PUT` | `/api/v1/auth/users/{id}/role` | Change role (admin) |
+| `POST` | `/api/v1/documents/upload` | Upload + ingest document |
+| `GET` | `/api/v1/documents` | List documents |
+| `POST` | `/api/v1/documents/{id}/reindex` | Re-index document |
+| `DELETE` | `/api/v1/documents/{id}` | Delete document |
+| `POST` | `/api/v1/chat/stream` | SSE streaming chat |
+| `POST` | `/api/v1/chat` | Sync chat |
+| `GET` | `/prometheus` | Prometheus metrics |
+
+Swagger UI: `http://localhost:8001/docs`
+
+---
+
+## Author
+
+**Kunj Tyagi** — [GitHub](https://github.com/kunjtyagi045-glitch) · [LinkedIn](https://linkedin.com/in/kunj-tyagi)
