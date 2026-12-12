@@ -196,6 +196,15 @@ class IngestionService:
             except Exception:
                 pass
 
+        # Remove vectors from ChromaDB so deleted docs never appear in citations
+        try:
+            from src.vectorstore.chroma_store import get_store_manager
+            from src.vectorstore.chroma_store import collection_name_for
+            col_name = collection_name_for(self._settings.chunking, self._settings.embedding.model)
+            get_store_manager().delete_by_doc_id(doc_id, col_name)
+        except Exception:
+            pass
+
         self._doc_repo.delete(doc)
         logger.info("Document deleted", doc_id=doc_id)
 

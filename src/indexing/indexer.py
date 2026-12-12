@@ -107,6 +107,8 @@ class IndexingService:
 
                 manager = self._get_store_manager()
                 col_name = self._collection_name()
+                # Delete old chunks first so stale ACL metadata never persists
+                await asyncio.to_thread(manager.delete_by_doc_id, doc_id, col_name)
                 await asyncio.to_thread(
                     manager.add_chunks, result.chunks, col_name
                 )
