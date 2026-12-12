@@ -200,6 +200,7 @@ DEEPSEEK_API_KEY=your-deepseek-api-key
 DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
 JWT_SECRET=your-secret-key-here
 APP_ENV=development
+# DATABASE_URL and REDIS_URL are set automatically by docker-compose
 ```
 
 Generate a strong secret key:
@@ -223,6 +224,22 @@ docker compose up --build
 | Prometheus Metrics | http://localhost:8001/prometheus |
 
 **Default admin:** `admin@rag.local` / `admin123`
+
+### Local Development (without Docker)
+
+```bash
+# Backend
+pip install -r requirements.txt
+uvicorn main:app --reload --port 8001
+
+# Frontend (separate terminal)
+cd frontend && npm install && npm run dev
+```
+
+| Mode | Frontend | Backend |
+|---|---|---|
+| Docker (`docker compose up`) | http://localhost:3000 | http://localhost:8001 |
+| Local dev (`npm run dev`) | http://localhost:5173 | http://localhost:8001 |
 
 ---
 

@@ -17,6 +17,25 @@ version: "3.9"
 
 services:
 
+  # ── PostgreSQL ───────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: rag-postgres
+    restart: unless-stopped
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: rag
+      POSTGRES_DB: ragdb
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag -d ragdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   # ── FastAPI backend ─────────────────────────────────────────────────────────
   api:
     build:
@@ -31,14 +50,16 @@ services:
       - .env
     environment:
       REDIS_URL: redis://redis:6379/0
-      DATABASE_URL: sqlite:////app/data/rag.db
+      DATABASE_URL: postgresql+psycopg2://rag:rag@postgres:5432/ragdb
     volumes:
-      # Persist ChromaDB, HuggingFace model cache, and SQLite DB across restarts.
+      # Persist ChromaDB and HuggingFace model cache across restarts.
       # First run will download the embedding model (~90 MB) — subsequent starts
       # use the cache.
       - rag_data:/app/data
     depends_on:
       redis:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c",
@@ -81,4 +102,6 @@ volumes:
   rag_data:
     driver: local
   redis_data:
+    driver: local
+  postgres_data:
     driver: local

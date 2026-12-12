@@ -52,6 +52,7 @@ redis==8.2.0
 # Persistence — Phase 8
 # ============================================================
 sqlalchemy==2.1.10
+psycopg2-binary>=2.9.0           # PostgreSQL driver
 
 # ============================================================
 # API Utilities — Phase 2+
